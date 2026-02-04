@@ -1,85 +1,99 @@
-#include "chip8.h"
+#include "chip8.hpp"
 
+#include <SDL3/SDL_stdinc.h>
+#include <cstring>
 #include <errno.h>
+#include <fstream>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <vector>
 
-#include "SDL3/SDL_stdinc.h"
-#include "common.h"
+#include "common.hpp"
 
-Chip8 Chip8_make(void) {
-    Chip8 cpu = {0};
-    Chip8_reset(&cpu);
+namespace chip8 {
 
-    return cpu;
+static std::array<u8, fontset_size> fontset = {
+    0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
+    0x20, 0x60, 0x20, 0x20, 0x70, // 1
+    0xF0, 0x10, 0xF0, 0x80, 0xF0, // 2
+    0xF0, 0x10, 0xF0, 0x10, 0xF0, // 3
+    0x90, 0x90, 0xF0, 0x10, 0x10, // 4
+    0xF0, 0x80, 0xF0, 0x10, 0xF0, // 5
+    0xF0, 0x80, 0xF0, 0x90, 0xF0, // 6
+    0xF0, 0x10, 0x20, 0x40, 0x40, // 7
+    0xF0, 0x90, 0xF0, 0x90, 0xF0, // 8
+    0xF0, 0x90, 0xF0, 0x10, 0xF0, // 9
+    0xF0, 0x90, 0xF0, 0x90, 0x90, // A
+    0xE0, 0x90, 0xE0, 0x90, 0xE0, // B
+    0xF0, 0x80, 0x80, 0x80, 0xF0, // C
+    0xE0, 0x90, 0x90, 0x90, 0xE0, // D
+    0xF0, 0x80, 0xF0, 0x80, 0xF0, // E
+    0xF0, 0x80, 0xF0, 0x80, 0x80  // F
+};
+
+Chip8::Chip8() { this->reset(); }
+
+void Chip8::free() {}
+
+void Chip8::reset() {
+    this->state = State::initialized;
+
+    this->registers = {0};
+    this->index     = 0;
+
+    this->stack = {0};
+    this->sp    = 0;
+
+    this->delay = 0;
+    this->sound = 0;
+
+    this->pc = rom_start_address;
+
+    this->keypad.fill(0);
+    this->screen = {};
+
+    this->memory = {0};
+
+    std::memcpy(&memory[fontset_start_address], fontset.data(), fontset_size);
 }
 
-void Chip8_free(Chip8* cpu) { UNUSED(cpu); }
-
-void Chip8_reset(Chip8* cpu) {
-    *cpu = (Chip8){
-        .state = CHIP8_INITIALIZED,
-
-        .registers = {0},
-        .index     = 0,
-
-        .stack = {0},
-        .sp    = 0,
-
-        .delay = 0,
-        .sound = 0,
-
-        .pc = CHIP8_ROM_START_ADDRESS,
-
-        .keypad = {0},
-        .screen = {0},
-
-        .memory = {0},
-    };
-
-    memcpy(
-        cpu->memory + CHIP8_FONTSET_START_ADDRESS, fontset, CHIP8_FONTSET_SIZE);
-}
-
-void Chip8_load(Chip8* cpu, const char* path) {
-    FILE* file = fopen(path, "rb");
+void Chip8::load(std::string path) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
 
     if (!file) {
-        LogError("Load ROM error: %d (%s)", errno, strerror(errno));
+        LogError("Load ROM error: {} ({})", errno, strerror(errno));
         return;
     }
 
-    fseek(file, 0, SEEK_END);
-    u64 len = ftell(file);
-    fseek(file, 0, SEEK_SET);
+    auto size = file.tellg();
+    file.seekg(0, std::ios::beg);
 
-    UNUSED(fread(cpu->memory + CHIP8_ROM_START_ADDRESS, len, 1, file));
-    fclose(file);
+    std::vector<u8> buffer(size);
+    file.read(reinterpret_cast<char*>(&memory[rom_start_address]), size);
 }
 
-void Chip8_loadROMIntoMemory(Chip8* cpu, u8* buffer, u32 len) {
-    memcpy(cpu->memory + CHIP8_ROM_START_ADDRESS, buffer, len);
-    /* cpu->state = CHIP8_LOADED_ROM; */
+void Chip8::loadROMIntoMemory(u8* buffer, u32 len) {
+    std::memcpy(&memory[rom_start_address], buffer, len);
 }
 
-void Chip8_clear_keypad(Chip8* cpu) {
-    memset(cpu->keypad, 0, CHIP8_KEYPAD_LEN);
+void Chip8::clear_keypad() {
+    std::memset(keypad.data(), 0, static_cast<i32>(Key::key_len));
 }
 
-void Chip8_set_key(Chip8* cpu, Chip8Key key) { cpu->keypad[key] = 1; }
+void Chip8::set_key(Key key) { keypad[static_cast<i32>(key)] = 1; }
 
 // Helper macros
-#define REG(vx) (cpu->registers[(vx)])
-#define MEM(idx) (cpu->memory[(idx)])
-#define I (cpu->index)
+#define REG(vx) (this->registers[(vx)])
+#define MEM(idx) (this->memory[(idx)])
+#define I (this->index)
 
-Chip8Result Chip8_cycle(Chip8* cpu) {
-    u16 opcode = (MEM(cpu->pc) << 8u) | MEM(cpu->pc + 1);
+Result Chip8::cycle() {
+    u16 opcode = (MEM(this->pc) << 8u) | MEM(this->pc + 1);
 
-    /* LogInfo("[pc = %u]: %04x", cpu->pc, opcode); */
+    /* LogInfo("[pc = %u]: %04x", this->pc, opcode); */
 
-    cpu->pc += 2;
+    this->pc += 2;
 
     u8 X    = (u8)((opcode & 0x0F00) >> 8);
     u8 Y    = (u8)((opcode & 0x00F0) >> 4);
@@ -91,33 +105,33 @@ Chip8Result Chip8_cycle(Chip8* cpu) {
     case 0x0000:
         switch (NNN) {
         case 0x00E0: // Clear
-            memset(cpu->screen, 0, sizeof(cpu->screen));
+            std::memset(this->screen.data(), 0, sizeof(this->screen));
             break;
         case 0x00EE: // Return
-            cpu->pc = cpu->stack[--cpu->sp];
+            this->pc = this->stack[--this->sp];
             break;
         }
         break;
     case 0x1000: // Jump 0x1NNN
-        cpu->pc = NNN;
+        this->pc = NNN;
         break;
     case 0x2000: // Subroutine 0x2NNN
-        cpu->stack[cpu->sp++] = cpu->pc;
-        cpu->pc               = NNN;
+        this->stack[this->sp++] = this->pc;
+        this->pc                = NNN;
         break;
     case 0x3000: // Jump 0x3XNN
         if (REG(X) == NN) {
-            cpu->pc += 2;
+            this->pc += 2;
         }
         break;
     case 0x4000: // Jump 0x4XNN
         if (REG(X) != NN) {
-            cpu->pc += 2;
+            this->pc += 2;
         }
         break;
     case 0x5000: // Jump 0x5XY0
         if (REG(X) == REG(Y)) {
-            cpu->pc += 2;
+            this->pc += 2;
         }
         break;
     case 0x6000: // Load 0x6XNN
@@ -180,7 +194,7 @@ Chip8Result Chip8_cycle(Chip8* cpu) {
         break;
     case 0x9000: // If 0x9XY0
         if (REG(X) != REG(Y)) {
-            cpu->pc += 2;
+            this->pc += 2;
         }
         break;
     case 0xA000: // Set Index 0xANNN
@@ -188,7 +202,7 @@ Chip8Result Chip8_cycle(Chip8* cpu) {
         break;
 
     case 0xB000: // Jump with offset 0xBNNN
-        cpu->pc = NNN + REG(0x0);
+        this->pc = NNN + REG(0x0);
         break;
 
     case 0xC000: // Random 0xCXNN
@@ -197,8 +211,8 @@ Chip8Result Chip8_cycle(Chip8* cpu) {
         break;
 
     case 0xD000: { // DXYN
-        u8 x      = REG(X) % CHIP8_SCREEN_WIDTH;
-        u8 y      = REG(Y) % CHIP8_SCREEN_HEIGHT;
+        u8 x      = REG(X) % screen_width;
+        u8 y      = REG(Y) % screen_height;
         u8 height = N;
 
         REG(0xF) = 0;
@@ -208,7 +222,8 @@ Chip8Result Chip8_cycle(Chip8* cpu) {
 
             for (int xline = 0; xline < 8; xline++) {
                 if ((pixel & (0x80 >> xline))) {
-                    u8* screen_pixel = &cpu->screen[x + xline][y + yline];
+                    u8* screen_pixel =
+                        &this->screen[(x + xline) + screen_width * (y + yline)];
 
                     if (*screen_pixel == 1) {
                         REG(0xF) = 1;
@@ -223,13 +238,13 @@ Chip8Result Chip8_cycle(Chip8* cpu) {
     case 0xE000: // 0xEX00
         switch (NN) {
         case 0x009E: // 0xEX9E
-            if (cpu->keypad[REG(X)]) {
-                cpu->pc += 2;
+            if (this->keypad[REG(X)]) {
+                this->pc += 2;
             }
             break;
         case 0x00A1: // 0xEXA1
-            if (!cpu->keypad[REG(X)]) {
-                cpu->pc += 2;
+            if (!this->keypad[REG(X)]) {
+                this->pc += 2;
             }
             break;
         }
@@ -249,7 +264,7 @@ Chip8Result Chip8_cycle(Chip8* cpu) {
             break;
 
         case 0x0029: // 0xFX29
-            I = CHIP8_FONTSET_START_ADDRESS + (REG(X) * 5);
+            I = fontset_start_address + (REG(X) * 5);
             break;
 
         case 0x0033: // 0xFX33
@@ -262,33 +277,43 @@ Chip8Result Chip8_cycle(Chip8* cpu) {
             break;
         case 0x000A: { // Wait until input 0xFX0A
             bool found = false;
-            for (i32 i = 1; i <= CHIP8_KEYPAD_LEN; i++) {
-                if (cpu->keypad[i]) {
-                    REG(0xF) = cpu->keypad[i];
+            for (i32 i = 1; i <= static_cast<i32>(Key::key_len); i++) {
+                if (this->keypad[i]) {
+                    REG(0xF) = this->keypad[i];
                     found    = true;
                 }
             }
 
             if (!found) {
-                cpu->pc -= 2;
+                this->pc -= 2;
             }
         } break;
 
         case 0x0007: // 0xFX07
-            REG(X) = cpu->delay;
+            REG(X) = this->delay;
             break;
         case 0x0015: // 0xFX15
-            cpu->delay = REG(X);
+            this->delay = REG(X);
             break;
         case 0x0018: // 0xFX18
-            cpu->sound = REG(X);
+            this->sound = REG(X);
             break;
         }
         break;
     default:
-        LogWarn("Unknown opcode: %x", opcode);
-        return CHIP8_RESULT_UNKNOWN_OPCODE;
+        LogWarn("Unknown opcode: {}", opcode);
+        return Result::unknown_opcode;
     }
 
-    return CHIP8_RESULT_CONTINUE;
+    if (this->delay > 0) {
+        this->delay--;
+    }
+
+    if (this->sound > 0) {
+        this->sound--;
+    }
+
+    return Result::continue_;
 }
+
+} // namespace chip8
