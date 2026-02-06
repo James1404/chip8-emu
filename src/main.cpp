@@ -18,10 +18,12 @@
 #include "common.hpp"
 
 #include "glm/vec2.hpp"
+#include "spdlog/fmt/bundled/format.h"
 
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_sdlrenderer3.h>
 #include <imgui.h>
+#include <string>
 
 i32 numkeys;
 const bool* keyboard;
@@ -121,17 +123,20 @@ int main() {
     (void)prev_mouse;
 
     chip8::Chip8 cpu;
-    // cpu.load("test/tetris.ch8");
+    cpu.load("test/tetris.ch8");
     // cpu.load("test/1-chip8-logo.ch8");
     // cpu.load("test/2-ibm-logo.ch8");
     // cpu.load("test/3-corax+.ch8");
     // cpu.load("test/4-flags.ch8");
     // cpu.load("test/5-quirks.ch8");
-    cpu.load("test/6-keypad.ch8");
+    // cpu.load("test/6-keypad.ch8");
     // cpu.load("test/7-beep.ch8");
     // cpu.load("test/8-scrolling.ch8");
 
     bool running = true;
+
+    i32 delayCycle = 3;
+    bool paused = false;
 
     std::chrono::high_resolution_clock timer;
 
@@ -206,8 +211,119 @@ int main() {
         f32 dt  = std::chrono::duration<f32, std::chrono::milliseconds::period>(
                      current - previous)
                      .count();
+        ImGui_ImplSDLRenderer3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        ImGui::NewFrame();
 
-        if (dt > 2) {
+        ImGui::DockSpaceOverViewport();
+
+        if (ImGui::Begin("Main View", NULL, ImGuiWindowFlags_NoScrollbar)) {
+            ImVec2 window_size = ImGui::GetWindowContentRegionMax();
+            // ImVec2 window_size = ImGui::GetWindowSize();
+
+            f32 scalew = 1.0f * window_size.x / (f32)chip8::screen_width;
+            f32 scaleh = 1.0f * window_size.y / (f32)chip8::screen_height;
+            f32 aspect = fminf(scalew, scaleh);
+
+            ImGui::Image(
+                (ImTextureID)(usize)screen_texture,
+                ImVec2(
+                    (f32)chip8::screen_width * aspect,
+                    (f32)chip8::screen_height * aspect));
+            ImGui::End();
+        }
+
+        if (ImGui::Begin("Keypad")) {
+            i32 size = (i32)chip8::Key::key_len / 4;
+
+            if (ImGui::BeginTable("KeypadTable", size)) {
+                for (i32 y = 0; y < size; y++) {
+                    ImGui::TableNextRow();
+                    for (i32 x = 0; x < size; x++) {
+                        ImGui::TableSetColumnIndex(x);
+                        u8 index = x + size * y;
+
+                        ImGui::PushID(index);
+
+                        std::string text = fmt::format("{:x}", index);
+                        if (ImGui::Button(text.c_str())) {
+                            if (ImGui::IsItemActive()) {
+                                cpu.set_key((chip8::Key)index);
+                            }
+                        }
+
+                        ImGui::PopID();
+                    }
+                }
+
+                ImGui::EndTable();
+            }
+
+            ImGui::End();
+        }
+
+        if (ImGui::Begin("CPU State")) {
+            ImGui::Text("I = %u", cpu.index);
+            ImGui::Text("SP = %u", cpu.sp);
+            ImGui::Text("Delay = %u", cpu.delay);
+            ImGui::Text("Sound = %u", cpu.sound);
+            ImGui::Text("PC = %u", cpu.pc);
+
+            if (ImGui::CollapsingHeader("Keypad")) {
+                i32 size = (i32)chip8::Key::key_len / 4;
+
+                if (ImGui::BeginTable("KeypadTable", size)) {
+                    for (i32 y = 0; y < size; y++) {
+                        ImGui::TableNextRow();
+                        for (i32 x = 0; x < size; x++) {
+                            ImGui::TableSetColumnIndex(x);
+                            u8 index = x + size * y;
+                            // u8 key   = cpu.keypad[index];
+
+                            ImGui::Text("%x", index);
+                        }
+                    }
+
+                    ImGui::EndTable();
+                }
+            }
+
+            if (ImGui::CollapsingHeader("Screen")) {
+                if (ImGui::BeginTable("ScreenTable", chip8::screen_width)) {
+                    for (i32 y = 0; y < chip8::screen_height; y++) {
+                        ImGui::TableNextRow();
+                        for (i32 x = 0; x < chip8::screen_width; x++) {
+                            ImGui::TableSetColumnIndex(x);
+                            u8 pixel = cpu.screen[x + chip8::screen_width * y];
+
+                            ImGui::Text("%s", pixel ? "A" : "");
+                            if (pixel) {
+                            }
+                        }
+                    }
+
+                    ImGui::EndTable();
+                }
+            }
+
+            ImGui::End();
+        }
+
+        if (ImGui::Begin("Settings")) {
+            ImGui::SliderInt("Speed", &delayCycle, 0, 10);
+            ImGui::Checkbox("Pause", &paused);
+
+            ImGui::End();
+        }
+
+        ImGui::Render();
+        SDL_SetRenderScale(
+            renderer,
+            io.DisplayFramebufferScale.x,
+            io.DisplayFramebufferScale.y);
+        SDL_RenderClear(renderer);
+
+        if (dt > delayCycle && !paused) {
             previous = current;
 
             switch (cpu.cycle()) {
@@ -239,83 +355,6 @@ int main() {
             nullptr,
             screen_buffer.data(),
             sizeof(screen_buffer[0]) * chip8::screen_width);
-
-        ImGui_ImplSDLRenderer3_NewFrame();
-        ImGui_ImplSDL3_NewFrame();
-        ImGui::NewFrame();
-
-        ImGui::DockSpaceOverViewport();
-
-        if (ImGui::Begin("Main View", NULL, ImGuiWindowFlags_NoScrollbar)) {
-            ImVec2 window_size = ImGui::GetWindowContentRegionMax();
-            // ImVec2 window_size = ImGui::GetWindowSize();
-
-            f32 scalew = 1.0f * window_size.x / (f32)chip8::screen_width;
-            f32 scaleh = 1.0f * window_size.y / (f32)chip8::screen_height;
-            f32 aspect = fminf(scalew, scaleh);
-
-            ImGui::Image(
-                (ImTextureID)(usize)screen_texture,
-                ImVec2(
-                    (f32)chip8::screen_width * aspect,
-                    (f32)chip8::screen_height * aspect));
-            ImGui::End();
-        }
-
-        if (ImGui::Begin("CPU State")) {
-            ImGui::Text("I = %u", cpu.index);
-            ImGui::Text("SP = %u", cpu.sp);
-            ImGui::Text("Delay = %u", cpu.delay);
-            ImGui::Text("Sound = %u", cpu.sound);
-            ImGui::Text("PC = %u", cpu.pc);
-
-            if (ImGui::CollapsingHeader("Keypad")) {
-                i32 size = (i32)chip8::Key::key_len / 4;
-
-                if (ImGui::BeginTable("KeypadTable", size)) {
-                    for (i32 y = 0; y < size; y++) {
-                        ImGui::TableNextRow();
-                        for (i32 x = 0; x < size; x++) {
-                            ImGui::TableSetColumnIndex(x);
-                            u8 index = x + size * y;
-                            // u8 key   = cpu.keypad[index];
-
-                            ImGui::Text("%x", index);
-                        }
-                    }
-
-                    ImGui::EndTable();
-                }
-            }
-            if (ImGui::CollapsingHeader("Screen")) {
-                if (ImGui::BeginTable("ScreenTable", chip8::screen_width)) {
-                    for (i32 y = 0; y < chip8::screen_height; y++) {
-                        ImGui::TableNextRow();
-                        for (i32 x = 0; x < chip8::screen_width; x++) {
-                            ImGui::TableSetColumnIndex(x);
-                            u8 pixel = cpu.screen[x + chip8::screen_width * y];
-
-                            ImGui::Text("%s", pixel ? "A" : "");
-                            if (pixel) {
-                            }
-                        }
-                    }
-
-                    ImGui::EndTable();
-                }
-            }
-
-            ImGui::End();
-        }
-
-        ImGui::ShowDemoWindow();
-
-        ImGui::Render();
-        SDL_SetRenderScale(
-            renderer,
-            io.DisplayFramebufferScale.x,
-            io.DisplayFramebufferScale.y);
-        SDL_RenderClear(renderer);
 
         // SDL_RenderTexture(renderer, screen_texture, nullptr, nullptr);
 

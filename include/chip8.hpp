@@ -30,28 +30,30 @@ enum class Result {
 };
 
 enum class Key : u8 {
-    key_1 = 0x1,
-    key_2 = 0x2,
-    key_3 = 0x3,
-    key_C = 0xC,
+    key_1 = 0,
+    key_2,
+    key_3,
+    key_C,
 
-    key_4 = 0x4,
-    key_5 = 0x5,
-    key_6 = 0x6,
-    key_D = 0xD,
+    key_4,
+    key_5,
+    key_6,
+    key_D,
 
-    key_7 = 0x7,
-    key_8 = 0x8,
-    key_9 = 0x9,
-    key_E = 0xE,
+    key_7,
+    key_8,
+    key_9,
+    key_E,
 
-    key_A = 0xA,
-    key_0 = 0x0,
-    key_B = 0xB,
-    key_F = 0xF,
+    key_A,
+    key_0,
+    key_B,
+    key_F,
 
     key_len,
 };
+
+u8 GetKeyValue(Key key);
 
 enum class State : u8 {
     initialized,

@@ -13,6 +13,51 @@
 
 namespace chip8 {
 
+u8 GetKeyValue(Key key) {
+    using enum Key;
+
+    switch (key) {
+    case key_1:
+        return 0x1;
+    case key_2:
+        return 0x2;
+    case key_3:
+        return 0x3;
+    case key_C:
+        return 0xC;
+
+    case key_4:
+        return 0x4;
+    case key_5:
+        return 0x5;
+    case key_6:
+        return 0x6;
+    case key_D:
+        return 0xD;
+
+    case key_7:
+        return 0x7;
+    case key_8:
+        return 0x8;
+    case key_9:
+        return 0x9;
+    case key_E:
+        return 0xE;
+
+    case key_A:
+        return 0xA;
+    case key_0:
+        return 0x0;
+    case key_B:
+        return 0xB;
+    case key_F:
+        return 0xF;
+
+    default:
+        return 0;
+    }
+}
+
 static std::array<u8, fontset_size> fontset = {
     0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
     0x20, 0x60, 0x20, 0x20, 0x70, // 1
@@ -81,7 +126,7 @@ void Chip8::clear_keypad() {
     std::memset(keypad.data(), 0, static_cast<i32>(Key::key_len));
 }
 
-void Chip8::set_key(Key key) { keypad[static_cast<i32>(key)] = 1; }
+void Chip8::set_key(Key key) { keypad[GetKeyValue(key)] = 1; }
 
 // Helper macros
 #define REG(vx) (this->registers[(vx)])
@@ -95,11 +140,11 @@ Result Chip8::cycle() {
 
     this->pc += 2;
 
-    u8 X    = (u8)((opcode & 0x0F00) >> 8);
-    u8 Y    = (u8)((opcode & 0x00F0) >> 4);
-    u16 NNN = (opcode & 0x0FFF);
-    u8 NN   = (u8)(opcode & 0x00FF);
-    u8 N    = (u8)(opcode & 0x000F);
+    u8 X    = static_cast<u8>((opcode & 0x0F00) >> 8);
+    u8 Y    = static_cast<u8>((opcode & 0x00F0) >> 4);
+    u16 NNN = opcode & 0x0FFF;
+    u8 NN   = static_cast<u8>(opcode & 0x00FF);
+    u8 N    = static_cast<u8>(opcode & 0x000F);
 
     switch (opcode & 0xF000) {
     case 0x0000:
@@ -207,7 +252,7 @@ Result Chip8::cycle() {
 
     case 0xC000: // Random 0xCXNN
         // TODO: Check for correctness
-        REG(X) = ((i32)SDL_rand_bits()) & NN;
+        REG(X) = static_cast<i32>(SDL_rand_bits()) & NN;
         break;
 
     case 0xD000: { // DXYN
