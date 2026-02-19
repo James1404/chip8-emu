@@ -1,8 +1,9 @@
+#include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_surface.h>
 #include <chrono>
 #include <cmath>
-#include <cstdint>
+#include <cstddef>
 #include <cstdlib>
 #include <stdlib.h>
 #include <string.h>
@@ -17,8 +18,9 @@
 #include "chip8.hpp"
 #include "common.hpp"
 
-#include "glm/vec2.hpp"
 #include "spdlog/fmt/bundled/format.h"
+
+#include <glm/vec2.hpp>
 
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_sdlrenderer3.h>
@@ -43,7 +45,7 @@ bool key_is_released(SDL_Scancode scancode) {
 bool key_is_held(SDL_Scancode scancode) { return keyboard[scancode]; }
 
 SDL_AppResult SDL_Fail(void) {
-    LogError("SDL_Error: {}", SDL_GetError());
+    LogError("SDL Error: {}", SDL_GetError());
     return SDL_APP_FAILURE;
 }
 
@@ -52,7 +54,9 @@ SDL_AppResult SDL_Fail(void) {
 #define MINOR_VERSION 1
 
 int main() {
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    SDL_SetAppMetadata("Chip8 Emu", "0.1", "com.jamesbarnfather.chip8-emu");
+
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
         return SDL_Fail();
     }
 
@@ -71,6 +75,9 @@ int main() {
     }
 
     SDL_Renderer* renderer = SDL_CreateRenderer(window, NULL);
+    if (!renderer) {
+        return SDL_Fail();
+    }
 
     // SDL_SetRenderLogicalPresentation(
     //     renderer,
@@ -78,9 +85,19 @@ int main() {
     //     chip8::screen_height,
     //     SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
-    if (!renderer) {
+    SDL_AudioSpec spec{
+        .format   = SDL_AUDIO_F32,
+        .channels = 1,
+        .freq     = 8000,
+    };
+
+    SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(
+        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    if (!stream) {
         return SDL_Fail();
     }
+
+    SDL_ResumeAudioStreamDevice(stream);
 
     keyboard      = SDL_GetKeyboardState(&numkeys);
     prev_keyboard = new bool[numkeys];
@@ -136,7 +153,7 @@ int main() {
     bool running = true;
 
     i32 delayCycle = 3;
-    bool paused = false;
+    bool paused    = false;
 
     std::chrono::high_resolution_clock timer;
 
@@ -377,6 +394,7 @@ int main() {
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
 
+    SDL_DestroyAudioStream(stream);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
 }
